@@ -9,12 +9,10 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Health check
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-// Login
 app.post("/login", async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -55,7 +53,7 @@ app.post("/login", async (req, res) => {
   }
 });
 
-// Auth middleware
+
 const authMiddleware = async (req, res, next) => {
   try {
     const authHeader = req.headers["authorization"];
@@ -83,7 +81,6 @@ const authMiddleware = async (req, res, next) => {
   }
 };
 
-// Protected route
 app.get("/profile", authMiddleware, (req, res) => {
   res.json({
     id: req.user.id,

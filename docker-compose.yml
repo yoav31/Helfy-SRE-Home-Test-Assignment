@@ -1,5 +1,4 @@
 version: "3.8"
-
 services:
 
   mysql:
@@ -10,7 +9,11 @@ services:
       MYSQL_DATABASE: app
     ports:
       - "3306:3306"
-    command: --default-authentication-plugin=mysql_native_password
+    command: >
+      --default-authentication-plugin=mysql_native_password
+      --log-bin=mysql-bin
+      --binlog-format=ROW
+      --binlog-row-image=FULL
     volumes:
       - ./mysql/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql
       - ./mysql/seed.sql:/docker-entrypoint-initdb.d/2-seed.sql
@@ -31,18 +34,15 @@ services:
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
-
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
 
   connect:
     image: debezium/connect:2.5
-    container_name: debezium
+    container_name: connect
     depends_on:
       - kafka
       - mysql
@@ -51,18 +51,16 @@ services:
     environment:
       BOOTSTRAP_SERVERS: kafka:9092
       GROUP_ID: 1
-
       CONFIG_STORAGE_TOPIC: connect_configs
       OFFSET_STORAGE_TOPIC: connect_offsets
       STATUS_STORAGE_TOPIC: connect_statuses
 
       KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
-
       INTERNAL_KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       INTERNAL_VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
 
-      CONNECT_REST_ADVERTISED_HOST_NAME: debezium
+      CONNECT_REST_ADVERTISED_HOST_NAME: connect
 
   backend:
     build: ./backend
@@ -76,3 +74,31 @@ services:
       DB_USER: root
       DB_PASSWORD: root
       DB_NAME: app
+
+  consumer:
+    build: ./Consumer
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BROKERS: kafka:9092
+
+  debezium-init:
+    image: curlimages/curl:latest
+    depends_on:
+      - connect
+    volumes:
+      - ./Debezium/mysql-connector.json:/config/mysql-connector.json
+    entrypoint: >
+      sh -c "
+      echo 'waiting for connect...' &&
+      sleep 25 &&
+      curl -X POST http://connect:8083/connectors \
+        -H 'Content-Type: application/json' \
+        -d @/config/mysql-connector.json
+      "
+  frontend:
+    build: ./Frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
